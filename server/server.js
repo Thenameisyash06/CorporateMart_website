@@ -529,6 +529,148 @@ app.delete('/api/admin/schemes/:id', requireAdmin, async (req, res) => {
 });
 
 // ==========================================
+// 1C. EXTERNAL PARTNER API FOR FUNDING SCHEMES (API KEY PROTECTED)
+// Allows authorized external apps to fetch full scheme data from the DB
+// ==========================================
+function requireSchemesApiKey(req, res, next) {
+  const configuredKey = (process.env.SCHEMES_API_KEY || '').trim();
+  if (!configuredKey) {
+    // If SCHEMES_API_KEY is unset in environment, allow open read access
+    return next();
+  }
+
+  let providedKey = '';
+  const headerKey = req.headers['x-api-key'];
+  const authHeader = req.headers['authorization'];
+
+  if (typeof headerKey === 'string' && headerKey.trim()) {
+    providedKey = headerKey.trim();
+  } else if (typeof authHeader === 'string' && authHeader.toLowerCase().startsWith('bearer ')) {
+    providedKey = authHeader.slice(7).trim();
+  } else if (typeof req.query.api_key === 'string' && req.query.api_key.trim()) {
+    providedKey = req.query.api_key.trim();
+  } else if (typeof req.query.apiKey === 'string' && req.query.apiKey.trim()) {
+    providedKey = req.query.apiKey.trim();
+  }
+
+  const a = Buffer.from(providedKey);
+  const b = Buffer.from(configuredKey);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({
+      success: false,
+      error: 'Unauthorized: Invalid or missing API key. Provide it via x-api-key header, Authorization: Bearer <key>, or ?api_key= query parameter.'
+    });
+  }
+
+  next();
+}
+
+// Fetch all funding schemes (supports ?stage=, ?fundingType=, ?state=, ?industry=, ?tier=, ?q=, ?page=, ?limit=)
+app.get('/api/v1/schemes', requireSchemesApiKey, async (req, res) => {
+  try {
+    let schemes = await db.getAllSchemes();
+
+    const { stage, fundingType, state, industry, tier, q, search } = req.query;
+    const searchTerm = (q || search || '').trim().toLowerCase();
+
+    if (stage) {
+      const s = String(stage).trim().toLowerCase();
+      schemes = schemes.filter(item => (item.stage || '').toLowerCase().includes(s));
+    }
+    if (fundingType) {
+      const ft = String(fundingType).trim().toLowerCase();
+      schemes = schemes.filter(item => (item.fundingType || '').toLowerCase().includes(ft));
+    }
+    if (state) {
+      const st = String(state).trim().toLowerCase();
+      schemes = schemes.filter(item => (item.state || '').toLowerCase().includes(st));
+    }
+    if (industry) {
+      const ind = String(industry).trim().toLowerCase();
+      schemes = schemes.filter(item => (item.industry || '').toLowerCase().includes(ind));
+    }
+    if (tier) {
+      const t = String(tier).trim().toLowerCase();
+      schemes = schemes.filter(item => (item.tier || '').toLowerCase() === t);
+    }
+    if (searchTerm) {
+      schemes = schemes.filter(item =>
+        (item.name || '').toLowerCase().includes(searchTerm) ||
+        (item.description || '').toLowerCase().includes(searchTerm) ||
+        (item.industry || '').toLowerCase().includes(searchTerm) ||
+        (item.state || '').toLowerCase().includes(searchTerm) ||
+        (item.fundingType || '').toLowerCase().includes(searchTerm) ||
+        (item.stage || '').toLowerCase().includes(searchTerm)
+      );
+    }
+
+    const total = schemes.length;
+    const limit = parseInt(req.query.limit, 10);
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+
+    let result = schemes;
+    if (!Number.isNaN(limit) && limit > 0) {
+      const start = (page - 1) * limit;
+      result = schemes.slice(start, start + limit);
+    }
+
+    res.json({
+      success: true,
+      total,
+      count: result.length,
+      page: !Number.isNaN(limit) && limit > 0 ? page : 1,
+      limit: !Number.isNaN(limit) && limit > 0 ? limit : total,
+      schemes: result
+    });
+  } catch (err) {
+    console.error('Error in GET /api/v1/schemes:', err);
+    res.status(500).json({ success: false, error: 'Failed to retrieve funding schemes' });
+  }
+});
+
+// Fetch only funding scheme names (for CRM dropdowns / integrations)
+app.get('/api/v1/schemes/names', requireSchemesApiKey, async (req, res) => {
+  try {
+    const schemes = await db.getAllSchemes();
+    const names = schemes
+      .map(s => (s.name || '').trim())
+      .filter(Boolean);
+
+    res.json({
+      success: true,
+      count: names.length,
+      names
+    });
+  } catch (err) {
+    console.error('Error in GET /api/v1/schemes/names:', err);
+    res.status(500).json({ success: false, error: 'Failed to retrieve scheme names' });
+  }
+});
+
+// Fetch a single funding scheme by ID
+app.get('/api/v1/schemes/:id', requireSchemesApiKey, async (req, res) => {
+  try {
+    const schemes = await db.getAllSchemes();
+    const scheme = schemes.find(s => s.id === req.params.id);
+
+    if (!scheme) {
+      return res.status(404).json({
+        success: false,
+        error: `Funding scheme with ID "${req.params.id}" not found`
+      });
+    }
+
+    res.json({
+      success: true,
+      scheme
+    });
+  } catch (err) {
+    console.error('Error in GET /api/v1/schemes/:id:', err);
+    res.status(500).json({ success: false, error: 'Failed to retrieve funding scheme' });
+  }
+});
+
+// ==========================================
 // PUBLIC LEADS & CHATBOT INQUIRIES (SECURE PROXY)
 // Keeps Web3Forms Access Key private on the server
 // ==========================================
