@@ -1184,6 +1184,7 @@ async function recordVisitorHit(visitorId, clientIp, userAgent) {
   const ipHash = crypto.createHash('sha256').update(cleanIp + '_' + cleanUa).digest('hex').slice(0, 32);
   const primaryKey = cleanVisitorId || ipHash;
 
+  await ensureMongoConnected();
   if (isConnectedToMongo()) {
     try {
       // Initialize stats document if missing or lower than records
@@ -1269,6 +1270,7 @@ async function recordVisitorHit(visitorId, clientIp, userAgent) {
 }
 
 async function getVisitorCount() {
+  await ensureMongoConnected();
   if (isConnectedToMongo()) {
     try {
       const stats = await VisitorStats.findOne({ key: 'global_visitor_stats' });

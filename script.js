@@ -4689,7 +4689,7 @@ window.addEventListener("resize", () => {
     function tryFetchHit(index) {
       if (index >= endpoints.length) {
         // Fallback to read-only GET /api/visitors/count
-        fetch('/api/visitors/count')
+        fetch('/api/visitors/count', { cache: 'no-store' })
           .then(function (r) { return r.json(); })
           .then(function (d) {
             if (d && typeof d.count === 'number' && d.count >= DB_BASELINE) {
@@ -4704,6 +4704,7 @@ window.addEventListener("resize", () => {
       var url = endpoints[index];
       fetch(url, {
         method: 'POST',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ visitorId: visitorId })
       })
